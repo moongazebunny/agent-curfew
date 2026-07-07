@@ -16,13 +16,14 @@ Your Agent
     ▼
 api.openai.com
     ▲
-trigger.py  (cron, every minute), creates/removes lock based on time window
+trigger.py  (cron, optional), manages the lock + sends Telegram notifications
+             the proxy also enforces the window itself, cron is not required
 ```
 
 ## Quick start
 
 ```bash
-git clone https://github.com/yourname/agent-curfew
+git clone https://github.com/freeze1999/agent-curfew
 cd agent-curfew
 pip install -r requirements.txt
 ```
@@ -36,10 +37,12 @@ AGENT_TIMEZONE=America/New_York
 AGENT_WAKE_PHRASE=override-abc123   # secret phrase to bypass gate
 ```
 
-Start the proxy:
+Start the proxy (binds to localhost by default; set `SLEEP_GATE_HOST` only if
+you understand you are exposing an unauthenticated forwarding proxy to that
+network):
 
 ```bash
-uvicorn proxy:app --host 0.0.0.0 --port 8080
+python3 proxy.py
 ```
 
 Point your agent at the proxy, **one line change**:
@@ -53,7 +56,8 @@ client = OpenAI(
 )
 ```
 
-Add the cron job:
+Optionally add the cron job (for Telegram notifications and lock-file
+control; the proxy enforces the window on its own either way):
 
 ```cron
 * * * * * cd /path/to/agent-curfew && python3 trigger.py >> ~/.agent-curfew/sleep.log 2>&1
@@ -85,8 +89,9 @@ llm = ChatOpenAI(openai_api_base="http://localhost:8080/v1")
 | `AGENT_TIMEZONE` | `UTC` | pytz timezone string |
 | `AGENT_WAKE_PHRASE` | _(off)_ | Phrase in a message that immediately clears the lock |
 | `AGENT_SLEEP_MSG` | see below | Response returned during sleep window |
-| `AGENT_NO_SLEEP_PHRASES` | `override,skip curfew,emergency,urgent` | Phrases that bypass the gate for one message |
+| `AGENT_NO_SLEEP_PHRASES` | _(off)_ | Opt-in phrases that bypass the gate for one message |
 | `OPENAI_UPSTREAM_URL` | `https://api.openai.com` | Real API base, swap for Azure, local LLM, etc. |
+| `SLEEP_GATE_HOST` | `127.0.0.1` | Interface to bind. Anything wider exposes an open forwarding proxy |
 | `SLEEP_GATE_PORT` | `8080` | Proxy listen port |
 | `SLEEP_GATE_STATE_DIR` | `~/.agent-curfew` | Directory for lock and log files |
 | `TELEGRAM_BOT_TOKEN` | _(off)_ | Optional, notify when agent enters/leaves sleep window |
@@ -115,7 +120,29 @@ tail -f ~/.agent-curfew/sleep.log
 
 ## What gets blocked
 
-Only `POST /v1/chat/completions` triggers the gate. All other endpoints (`/v1/models`, `/v1/embeddings`, etc.) pass through regardless, the gate targets generation cost, not API access.
+`POST /v1/chat/completions`, `POST /v1/responses`, and `POST /v1/completions`
+trigger the gate. All other endpoints (`/v1/models`, `/v1/embeddings`, etc.)
+pass through regardless, the gate targets generation cost, not API access.
+
+## A word on bypass phrases
+
+`AGENT_WAKE_PHRASE` and `AGENT_NO_SLEEP_PHRASES` are matched inside the
+message text, which means they are passwords sent in cleartext through the
+model's own context. Anyone, or anything, that can write a user message can
+say them, including a prompt-injected agent talking to itself. They ship
+disabled. If you enable one, choose a long unusual phrase and treat it like a
+credential.
+
+## Status
+
+What this is: a zero-token curfew for OpenAI-compatible generation traffic,
+enforced at a local proxy.
+
+What this is NOT: an authentication layer (bind it to localhost), a gate on
+non-generation endpoints (models, embeddings, files all pass through), or a
+guarantee against a determined caller who controls the environment. The
+window logic and response shapes are unit-tested; the forwarding path is
+exercised manually against a local echo upstream.
 
 ## Known limitations
 
