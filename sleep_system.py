@@ -72,21 +72,26 @@ def remove_lock(reason: str = "scheduled"):
     _notify(f"[agent-curfew] Agent left sleep window. Requests forwarding normally.")
 
 
-def is_in_sleep_window() -> bool:
-    """Returns True if the current hour falls within the configured sleep window."""
-    hour = datetime.now(TIMEZONE).hour
-    if _SLEEP_START > _SLEEP_END:
+def is_in_sleep_window(now: datetime | None = None,
+                       start: int | None = None,
+                       end: int | None = None) -> bool:
+    """Returns True if the hour falls within the sleep window. `now`, `start`
+    and `end` are injectable so the logic tests without a clock."""
+    hour  = (now or datetime.now(TIMEZONE)).hour
+    start = _SLEEP_START if start is None else start
+    end   = _SLEEP_END if end is None else end
+    if start > end:
         # Overnight window e.g. 23 → 8: spans midnight
-        return hour >= _SLEEP_START or hour < _SLEEP_END
+        return hour >= start or hour < end
     # Same-day window e.g. 13 → 17
-    return _SLEEP_START <= hour < _SLEEP_END
+    return start <= hour < end
 
 
-def is_skip_active() -> bool:
+def is_skip_active(now: datetime | None = None) -> bool:
     """Returns True if a manual skip is set for today."""
     if not SKIP_FILE.exists():
         return False
-    today = datetime.now(TIMEZONE).strftime("%Y-%m-%d")
+    today = (now or datetime.now(TIMEZONE)).strftime("%Y-%m-%d")
     try:
         data = json.loads(SKIP_FILE.read_text())
         return data.get("date") == today
